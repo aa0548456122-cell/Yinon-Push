@@ -63,6 +63,7 @@ public class LinkService extends Service {
                     JSONObject o=new JSONObject(line);
                     if("ping".equals(o.optString("t"))) {JSONObject pong=new JSONObject();pong.put("t","pong");out.write(pong.toString()+"\n");out.flush();}
                     else if("item".equals(o.optString("t")) && "yinonews".equals(o.optString("src"))) {
+                        FeedStore.save(getApplicationContext(), o); // Persist even when the Activity is closed.
                         Intent i=new Intent("il.co.yinonpush.ITEM");i.putExtra("item",o.toString());sendBroadcast(i);
                     }
                 } catch(Exception ignored) {}
