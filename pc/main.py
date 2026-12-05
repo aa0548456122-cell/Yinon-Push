@@ -1,16 +1,59 @@
+import html
 import json
+import re
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
 from urllib.request import Request, urlopen
 from io import BytesIO
+from urllib.parse import urljoin
 
+import requests
+from bs4 import BeautifulSoup
 from PIL import Image, ImageTk
 
 APP = "Yinon Push"
+CHANNEL_URL = "https://t.me/s/yinonews"
 ROOT = Path(__file__).resolve().parent
-FEED = ROOT.parent / "service" / "data" / "feed.json"
+FEED = Path.home() / "AppData" / "Local" / "YinonPush" / "feed.json"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
+IMAGE_RE = re.compile(r"""url\\((?:['"])?(.*?)(?:['"])?\\)""", re.I)
+
+
+def collect_posts():
+    response = requests.get(CHANNEL_URL, headers=HEADERS, timeout=(10, 40))
+    response.raise_for_status()
+    soup = BeautifulSoup(response.text, "html.parser")
+    posts, seen = [], set()
+    for node in soup.select(".tgme_widget_message_wrap"):
+        link = node.select_one(".tgme_widget_message_date")
+        post_id = link.get("href", "").rstrip("/").split("/")[-1] if link else ""
+        if post_id and post_id in seen:
+            continue
+        body = node.select_one(".tgme_widget_message_text")
+        text = html.unescape(body.get_text("\\n", strip=True)) if body else ""
+        images = []
+        for photo in node.select(".tgme_widget_message_photo_wrap"):
+            match = IMAGE_RE.search(photo.get("style", ""))
+            if match:
+                url = urljoin(CHANNEL_URL, match.group(1).strip().strip("'\\""))
+                if url.startswith("https://") and url not in images:
+                    images.append(url)
+        if not text and not images:
+            continue
+        date = node.select_one("time[datetime]")
+        posts.append({"id": post_id, "src": "yinonews", "text": text, "images": images,
+                      "date": date.get("datetime", "") if date else "",
+                      "url": link.get("href", "") if link else ""})
+        if post_id:
+            seen.add(post_id)
+    posts.sort(key=lambda item: item.get("date", ""))
+    FEED.parent.mkdir(parents=True, exist_ok=True)
+    temp = FEED.with_suffix(".tmp")
+    temp.write_text(json.dumps(posts, ensure_ascii=False, indent=2), encoding="utf-8")
+    temp.replace(FEED)
+    return posts
 
 
 class App:
@@ -22,13 +65,12 @@ class App:
         top = ttk.Frame(root, padding=12)
         top.pack(fill="x")
         ttk.Label(top, text="ינון פוש", font=("Arial", 21, "bold")).pack(side="right")
-        ttk.Button(top, text="רענן", command=self.load).pack(side="left")
-        self.status = tk.StringVar(value="ממתין לנתונים")
+        ttk.Button(top, text="רענן מהערוץ", command=self.refresh).pack(side="left")
+        self.status = tk.StringVar(value="מתחבר לתצוגה הציבורית של הערוץ...")
         ttk.Label(root, textvariable=self.status, anchor="e").pack(fill="x", padx=12)
         body = ttk.Panedwindow(root, orient="horizontal")
         body.pack(fill="both", expand=True, padx=12, pady=10)
-        left = ttk.Frame(body)
-        right = ttk.Frame(body)
+        left, right = ttk.Frame(body), ttk.Frame(body)
         body.add(left, weight=1)
         body.add(right, weight=2)
         self.list = tk.Listbox(left, font=("Arial", 12), justify="right")
@@ -38,21 +80,38 @@ class App:
         self.image_label = ttk.Label(right, text="בחר פרסום כדי לראות תמונה", anchor="center")
         self.image_label.pack(fill="both", expand=True, pady=8)
         self.list.bind("<<ListboxSelect>>", self.show)
-        self.posts = []
-        self.photo = None
+        self.posts, self.photo = [], None
         self.load()
+        self.refresh()
 
     def load(self):
         try:
             self.posts = json.loads(FEED.read_text(encoding="utf-8")) if FEED.exists() else []
             self.list.delete(0, "end")
             for post in reversed(self.posts):
-                title = (post.get("text") or "📷 פרסום עם תמונה")[:110].replace("\n", " ")
+                title = (post.get("text") or "📷 פרסום עם תמונה")[:110].replace("\\n", " ")
                 self.list.insert("end", title)
-            self.status.set(f"נטענו {len(self.posts)} פרסומים | ערוץ @yinonews")
+            self.status.set(f"נטענו {len(self.posts)} פרסומים | @yinonews")
         except Exception as exc:
-            self.status.set("שגיאה בטעינת הנתונים")
-            messagebox.showerror(APP, str(exc))
+            self.status.set(f"שגיאה בטעינת נתונים: {exc}")
+
+    def refresh(self):
+        self.status.set("מוריד פרסומים חדשים מ־@yinonews...")
+        threading.Thread(target=self._refresh_worker, daemon=True).start()
+
+    def _refresh_worker(self):
+        try:
+            posts = collect_posts()
+            self.root.after(0, lambda: self._refresh_done(posts))
+        except Exception as exc:
+            self.root.after(0, lambda: self.status.set(f"לא ניתן להתחבר לערוץ: {exc}"))
+
+    def _refresh_done(self, posts):
+        self.posts = posts
+        self.list.delete(0, "end")
+        for post in reversed(posts):
+            self.list.insert("end", (post.get("text") or "📷 פרסום עם תמונה")[:110].replace("\\n", " "))
+        self.status.set(f"עודכנו {len(posts)} פרסומים | @yinonews")
 
     def show(self, event=None):
         selection = self.list.curselection()
@@ -62,7 +121,7 @@ class App:
         self.details.delete("1.0", "end")
         self.details.insert("end", post.get("text", "") or "פרסום תמונה")
         if post.get("url"):
-            self.details.insert("end", "\n\nקישור לפרסום: " + post["url"])
+            self.details.insert("end", "\\n\\nקישור לפרסום: " + post["url"])
         self.image_label.configure(image="", text="טוען תמונה..." if post.get("images") else "אין תמונה בפרסום")
         self.photo = None
         if post.get("images"):
@@ -71,7 +130,7 @@ class App:
     def load_image(self, url):
         try:
             request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(request, timeout=30) as response:
+            with urlopen(request, timeout=300) as response:
                 raw = response.read()
             image = Image.open(BytesIO(raw))
             image.thumbnail((620, 420))
