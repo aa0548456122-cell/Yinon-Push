@@ -163,7 +163,7 @@ class App:
                             payload["image_data"] = base64.b64encode(raw).decode("ascii")
                     except Exception:
                         pass
-                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\\n").encode("utf-8"))
+                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.sent_ids.add(pid)
             self.root.after(0, lambda: self.status.set(f"נשלחו {len(self.sent_ids)} פרסומים דרך Bluetooth"))
         except Exception as exc:
