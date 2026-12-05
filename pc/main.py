@@ -15,6 +15,7 @@ from bs4 import BeautifulSoup
 from PIL import Image, ImageTk
 import socket
 import ctypes
+import base64
 
 BT_UUID = "b3a7c2d4-5e6f-4a1b-9c8d-7e6f5a4b3c21"
 
@@ -152,7 +153,17 @@ class App:
                 if not pid or pid in self.sent_ids:
                     continue
                 payload = {"t": "item", **post}
-                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+                image_urls = post.get("images") or ([post.get("img")] if post.get("img") else [])
+                if image_urls:
+                    try:
+                        response = requests.get(image_urls[0], headers=HEADERS, timeout=(15, 300))
+                        response.raise_for_status()
+                        raw = response.content
+                        if len(raw) <= 4 * 1024 * 1024:
+                            payload["image_data"] = base64.b64encode(raw).decode("ascii")
+                    except Exception:
+                        pass
+                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\\n").encode("utf-8"))
                 self.sent_ids.add(pid)
             self.root.after(0, lambda: self.status.set(f"נשלחו {len(self.sent_ids)} פרסומים דרך Bluetooth"))
         except Exception as exc:
