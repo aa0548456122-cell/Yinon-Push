@@ -16,6 +16,7 @@ from PIL import Image, ImageTk
 import socket
 import ctypes
 import base64
+import ssl
 
 BT_UUID = "b3a7c2d4-5e6f-4a1b-9c8d-7e6f5a4b3c21"
 
@@ -106,6 +107,33 @@ CHANNEL_URL = "https://t.me/s/yinonews"
 ROOT = Path(__file__).resolve().parent
 FEED = Path.home() / "AppData" / "Local" / "YinonPush" / "feed.json"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
+
+def windows_ca_bundle():
+    # Use Windows trusted roots so approved filtering certificates are recognized.
+    if not hasattr(ssl, "enum_certificates"):
+        return True
+    cert_dir = Path.home() / "AppData" / "Local" / "YinonPush"
+    cert_dir.mkdir(parents=True, exist_ok=True)
+    bundle = cert_dir / "windows-root-ca.pem"
+    try:
+        pem_parts = []
+        for cert_bytes, encoding, trust in ssl.enum_certificates("ROOT"):
+            if encoding == "x509_asn":
+                try:
+                    pem_parts.append(ssl.DER_cert_to_PEM_cert(cert_bytes))
+                except Exception:
+                    pass
+        if not pem_parts:
+            return True
+        content = "".join(pem_parts)
+        if not bundle.exists() or bundle.read_text(encoding="ascii", errors="ignore") != content:
+            bundle.write_text(content, encoding="ascii")
+        return str(bundle)
+    except Exception:
+        return True
+
+
+CA_BUNDLE = windows_ca_bundle()
 IMAGE_RE = re.compile(r"""url\((?:['"])?(.*?)(?:['"])?\)""", re.I)
 
 
@@ -116,7 +144,7 @@ def collect_posts():
     before = None
     for page_number in range(40):  # safety limit: at most 40 preview pages
         page_url = CHANNEL_URL if before is None else f"{CHANNEL_URL}?before={before}"
-        response = requests.get(page_url, headers=HEADERS, timeout=(10, 40))
+        response = requests.get(page_url, headers=HEADERS, timeout=(10, 40), verify=CA_BUNDLE)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, "html.parser")
         nodes = soup.select(".tgme_widget_message_wrap")
@@ -303,7 +331,7 @@ class App:
                 image_urls = post.get("images") or ([post.get("img")] if post.get("img") else [])
                 if image_urls:
                     try:
-                        response = requests.get(image_urls[0], headers=HEADERS, timeout=(15, 300))
+                        response = requests.get(image_urls[0], headers=HEADERS, timeout=(15, 300), verify=CA_BUNDLE)
                         response.raise_for_status()
                         raw = response.content
                         if len(raw) <= 4 * 1024 * 1024:
@@ -367,9 +395,9 @@ class App:
 
     def load_image(self, url):
         try:
-            request = Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urlopen(request, timeout=300) as response:
-                raw = response.read()
+            response = requests.get(url, headers=HEADERS, timeout=(15, 300), verify=CA_BUNDLE)
+            response.raise_for_status()
+            raw = response.content
             image = Image.open(BytesIO(raw))
             image.thumbnail((620, 420))
             preview = image.copy()
