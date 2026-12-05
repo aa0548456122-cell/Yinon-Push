@@ -26,6 +26,61 @@ class SOCKADDR_BTH(ctypes.Structure):
     _pack_ = 1
     _fields_ = [("addressFamily", ctypes.c_ushort), ("btAddr", ctypes.c_uint64), ("serviceClassId", GUID), ("port", ctypes.c_uint32)]
 
+class BT_SEARCH_PARAMS(ctypes.Structure):
+    _fields_ = [("dwSize", ctypes.c_int), ("fReturnAuthenticated", ctypes.c_int),
+                ("fReturnRemembered", ctypes.c_int), ("fReturnUnknown", ctypes.c_int),
+                ("fReturnConnected", ctypes.c_int), ("fIssueInquiry", ctypes.c_int),
+                ("cTimeoutMultiplier", ctypes.c_ubyte), ("hRadio", ctypes.c_void_p)]
+
+class SYSTEMTIME(ctypes.Structure):
+    _fields_ = [("wYear", ctypes.c_ushort), ("wMonth", ctypes.c_ushort),
+                ("wDayOfWeek", ctypes.c_ushort), ("wDay", ctypes.c_ushort),
+                ("wHour", ctypes.c_ushort), ("wMinute", ctypes.c_ushort),
+                ("wSecond", ctypes.c_ushort), ("wMilliseconds", ctypes.c_ushort)]
+
+class BLUETOOTH_DEVICE_INFO(ctypes.Structure):
+    _fields_ = [("dwSize", ctypes.c_int), ("Address", ctypes.c_uint64),
+                ("ulClassofDevice", ctypes.c_uint32), ("fConnected", ctypes.c_int),
+                ("fRemembered", ctypes.c_int), ("fAuthenticated", ctypes.c_int),
+                ("stLastSeen", SYSTEMTIME), ("stLastUsed", SYSTEMTIME),
+                ("szName", ctypes.c_wchar * 248)]
+
+def paired_bluetooth_devices():
+    api = ctypes.WinDLL("bthprops.cpl", use_last_error=True)
+    first = api.BluetoothFindFirstDevice
+    first.argtypes = [ctypes.POINTER(BT_SEARCH_PARAMS), ctypes.POINTER(BLUETOOTH_DEVICE_INFO)]
+    first.restype = ctypes.c_void_p
+    nxt = api.BluetoothFindNextDevice
+    nxt.argtypes = [ctypes.c_void_p, ctypes.POINTER(BLUETOOTH_DEVICE_INFO)]
+    nxt.restype = ctypes.c_int
+    close = api.BluetoothFindDeviceClose
+    close.argtypes = [ctypes.c_void_p]
+    close.restype = ctypes.c_int
+    params = BT_SEARCH_PARAMS()
+    params.dwSize = ctypes.sizeof(params)
+    params.fReturnAuthenticated = 1
+    params.fReturnRemembered = 1
+    params.fReturnConnected = 1
+    info = BLUETOOTH_DEVICE_INFO()
+    info.dwSize = ctypes.sizeof(info)
+    handle = first(ctypes.byref(params), ctypes.byref(info))
+    devices = []
+    if not handle:
+        return devices
+    try:
+        while True:
+            address = info.Address
+            mac = ":".join("%02X" % ((address >> shift) & 255) for shift in (40,32,24,16,8,0))
+            name = info.szName.strip() or mac
+            devices.append({"name": name, "mac": mac, "connected": bool(info.fConnected)})
+            info = BLUETOOTH_DEVICE_INFO()
+            info.dwSize = ctypes.sizeof(info)
+            if not nxt(handle, ctypes.byref(info)):
+                break
+    finally:
+        close(handle)
+    return devices
+
 def connect_bluetooth(mac):
     parts = mac.replace("-", ":").split(":")
     if len(parts) != 6:
@@ -121,17 +176,31 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title(APP)
-        root.geometry("900x700")
-        root.minsize(600, 480)
-        top = ttk.Frame(root, padding=12)
-        top.pack(fill="x")
-        ttk.Label(top, text="ינון פוש", font=("Arial", 21, "bold")).pack(side="right")
-        ttk.Button(top, text="רענן מהערוץ", command=self.refresh).pack(side="left")
-        self.mac = tk.StringVar()
-        ttk.Entry(top, textvariable=self.mac, width=18).pack(side="left", padx=6)
-        ttk.Button(top, text="התחבר לטלפון", command=self.connect_phone).pack(side="left")
-        self.status = tk.StringVar(value="מתחבר לתצוגה הציבורית של הערוץ...")
-        ttk.Label(root, textvariable=self.status, anchor="e").pack(fill="x", padx=12)
+        root.geometry("1040x720")
+        root.minsize(720, 520)
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except Exception:
+            pass
+        style.configure("Header.TFrame", background="#14243a")
+        style.configure("Title.TLabel", background="#14243a", foreground="white", font=("Arial", 22, "bold"))
+        style.configure("Status.TLabel", background="#eef2f7", foreground="#26364a", font=("Arial", 10))
+        header = ttk.Frame(root, style="Header.TFrame", padding=14)
+        header.pack(fill="x")
+        ttk.Label(header, text="ינון פוש", style="Title.TLabel").pack(side="right")
+        controls = ttk.Frame(root, padding=(12, 10))
+        controls.pack(fill="x")
+        ttk.Button(controls, text="רענן מהערוץ", command=self.refresh).pack(side="left", padx=4)
+        ttk.Label(controls, text="טלפון Bluetooth:").pack(side="right", padx=6)
+        self.device_var = tk.StringVar()
+        self.device_map = {}
+        self.device_box = ttk.Combobox(controls, textvariable=self.device_var, state="readonly", width=32)
+        self.device_box.pack(side="right", padx=4)
+        ttk.Button(controls, text="רענן מכשירים", command=self.refresh_devices).pack(side="right", padx=4)
+        ttk.Button(controls, text="התחבר", command=self.connect_phone).pack(side="right", padx=4)
+        self.status = tk.StringVar(value="מאתר טלפונים מצומדים ומתחבר לתצוגת הערוץ...")
+        ttk.Label(root, textvariable=self.status, style="Status.TLabel", anchor="e", padding=8).pack(fill="x", padx=12)
         body = ttk.Panedwindow(root, orient="horizontal")
         body.pack(fill="both", expand=True, padx=12, pady=10)
         left, right = ttk.Frame(body), ttk.Frame(body)
@@ -148,10 +217,42 @@ class App:
         self.bt_socket = None
         self.sent_ids = set()
         self.load()
+        self.refresh_devices()
         self.refresh()
 
+    def refresh_devices(self):
+        self.status.set("מחפש טלפונים שכבר הותאמו למחשב...")
+        threading.Thread(target=self._devices_worker, daemon=True).start()
+
+    def _devices_worker(self):
+        try:
+            devices = paired_bluetooth_devices()
+            self.root.after(0, lambda d=devices: self._devices_done(d))
+        except Exception as exc:
+            self.root.after(0, lambda e=str(exc): self.status.set(f"שגיאה באיתור Bluetooth: {e}"))
+
+    def _devices_done(self, devices):
+        self.device_map = {}
+        labels = []
+        for d in devices:
+            label = d["name"] + (" · מחובר" if d["connected"] else "")
+            if label in self.device_map:
+                label += " (" + d["mac"][-5:] + ")"
+            self.device_map[label] = d["mac"]
+            labels.append(label)
+        self.device_box["values"] = labels
+        if labels:
+            self.device_box.current(0)
+            self.status.set(f"נמצאו {len(labels)} מכשירים מצומדים. בחר את הטלפון ולחץ התחבר.")
+        else:
+            self.device_var.set("")
+            self.status.set("לא נמצאו טלפונים מצומדים. יש לצמד את הטלפון בהגדרות Bluetooth של Windows ואז לרענן.")
+
     def connect_phone(self):
-        mac = self.mac.get().strip()
+        mac = self.device_map.get(self.device_var.get(), "")
+        if not mac:
+            self.status.set("בחר טלפון מהרשימה. אם הרשימה ריקה, צמד אותו תחילה ב-Windows.")
+            return
         self.status.set("מתחבר לטלפון דרך Bluetooth...")
         threading.Thread(target=self._connect_worker, args=(mac,), daemon=True).start()
 
