@@ -2,6 +2,7 @@ import html
 import json
 import re
 import threading
+from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
@@ -43,8 +44,14 @@ def collect_posts():
         if not text and not images:
             continue
         date = node.select_one("time[datetime]")
-        posts.append({"id": post_id, "src": "yinonews", "text": text, "images": images,
-                      "date": date.get("datetime", "") if date else "",
+        date_text = date.get("datetime", "") if date else ""
+        try:
+            timestamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
+        except Exception:
+            timestamp = 0
+        posts.append({"id": post_id, "src": "yinonews", "title": "", "text": text,
+                      "img": images[0] if images else "", "images": images,
+                      "time": timestamp, "date": date_text,
                       "url": link.get("href", "") if link else ""})
         if post_id:
             seen.add(post_id)
