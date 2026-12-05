@@ -29,16 +29,27 @@ public class LinkService extends Service {
     }
     private void acceptLoop() {
         BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();
-        if(a==null || !a.isEnabled()) return;
+        if(a==null) { publishStatus("המכשיר אינו תומך ב-Bluetooth"); return; }
         while(running) {
             try {
-                if(Build.VERSION.SDK_INT>=31 && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+                if(Build.VERSION.SDK_INT>=31 && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)!=android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    publishStatus("נדרשת הרשאת Bluetooth"); Thread.sleep(3000); continue;
+                }
+                if(!a.isEnabled()) {
+                    publishStatus("הפעל Bluetooth בטלפון כדי להתחבר למחשב"); Thread.sleep(3000); continue;
+                }
+                publishStatus("ממתין לחיבור מהמחשב");
                 server=a.listenUsingRfcommWithServiceRecord("Yinon Push",UUID_BT);
                 BluetoothSocket socket=server.accept();
-                if(socket!=null) handle(socket);
-            } catch(Exception e) { try{Thread.sleep(1500);}catch(InterruptedException ignored){} }
+                if(socket!=null) { publishStatus("המחשב מחובר"); handle(socket); publishStatus("החיבור נותק; ממתין לחיבור מחדש"); }
+            } catch(Exception e) { publishStatus("ממתין לחיבור מהמחשב"); try{Thread.sleep(1500);}catch(InterruptedException ignored){} }
             finally { try{if(server!=null)server.close();}catch(Exception ignored){} }
         }
+    }
+    private void publishStatus(String message) {
+        Intent i=new Intent("il.co.yinonpush.STATUS");
+        i.putExtra("status",message);
+        sendBroadcast(i);
     }
     private void handle(BluetoothSocket socket) {
         try(BluetoothSocket s=socket;
