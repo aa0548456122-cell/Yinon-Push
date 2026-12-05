@@ -157,7 +157,7 @@ def _extract_image_urls(item):
                         if isinstance(url, str) and url.startswith("http"):
                             found.append(url)
     html_text = " ".join(str(item.get(k, "")) for k in ("content", "description", "content_html"))
-    found.extend(re.findall(r'<img[^>]+src=["\\']([^"\\']+)', html_text, re.I))
+    found.extend(re.findall(r"""<img[^>]+src=[\"']([^\"']+)""", html_text, re.I))
     return list(dict.fromkeys(u for u in found if u.startswith("https://")))
 
 
