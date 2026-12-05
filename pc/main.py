@@ -55,38 +55,60 @@ IMAGE_RE = re.compile(r"""url\((?:['"])?(.*?)(?:['"])?\)""", re.I)
 
 
 def collect_posts():
-    response = requests.get(CHANNEL_URL, headers=HEADERS, timeout=(10, 40))
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, "html.parser")
+    # Telegram's public preview is paginated. Walk backwards until 72 hours ago.
+    cutoff_ms = int((datetime.now().astimezone().timestamp() - 3 * 24 * 60 * 60) * 1000)
     posts, seen = [], set()
-    for node in soup.select(".tgme_widget_message_wrap"):
-        link = node.select_one(".tgme_widget_message_date")
-        post_id = link.get("href", "").rstrip("/").split("/")[-1] if link else ""
-        if post_id and post_id in seen:
-            continue
-        body = node.select_one(".tgme_widget_message_text")
-        text = html.unescape(body.get_text("\n", strip=True)) if body else ""
-        images = []
-        for photo in node.select(".tgme_widget_message_photo_wrap"):
-            match = IMAGE_RE.search(photo.get("style", ""))
-            if match:
-                url = urljoin(CHANNEL_URL, match.group(1).strip().strip(chr(39)).strip(chr(34)))
-                if url.startswith("https://") and url not in images:
-                    images.append(url)
-        if not text and not images:
-            continue
-        date = node.select_one("time[datetime]")
-        date_text = date.get("datetime", "") if date else ""
-        try:
-            timestamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
-        except Exception:
-            timestamp = 0
-        posts.append({"id": post_id, "src": "yinonews", "title": "", "text": text,
-                      "img": images[0] if images else "", "images": images,
-                      "time": timestamp, "date": date_text,
-                      "url": link.get("href", "") if link else ""})
-        if post_id:
+    before = None
+    for page_number in range(40):  # safety limit: at most 40 preview pages
+        page_url = CHANNEL_URL if before is None else f"{CHANNEL_URL}?before={before}"
+        response = requests.get(page_url, headers=HEADERS, timeout=(10, 40))
+        response.raise_for_status()
+        soup = BeautifulSoup(response.text, "html.parser")
+        nodes = soup.select(".tgme_widget_message_wrap")
+        if not nodes:
+            break
+        page_oldest_id = None
+        page_oldest_ms = None
+        for node in nodes:
+            link = node.select_one(".tgme_widget_message_date")
+            href = link.get("href", "") if link else ""
+            post_id = href.rstrip("/").split("/")[-1] if href else ""
+            if post_id:
+                try:
+                    numeric_id = int(post_id)
+                    if page_oldest_id is None or numeric_id < page_oldest_id:
+                        page_oldest_id = numeric_id
+                except ValueError:
+                    pass
+            date = node.select_one("time[datetime]")
+            date_text = date.get("datetime", "") if date else ""
+            try:
+                timestamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
+            except Exception:
+                timestamp = 0
+            if timestamp:
+                page_oldest_ms = timestamp if page_oldest_ms is None else min(page_oldest_ms, timestamp)
+            if not post_id or post_id in seen or (timestamp and timestamp < cutoff_ms):
+                continue
+            body = node.select_one(".tgme_widget_message_text")
+            text = html.unescape(body.get_text("\n", strip=True)) if body else ""
+            images = []
+            for photo in node.select(".tgme_widget_message_photo_wrap"):
+                match = IMAGE_RE.search(photo.get("style", ""))
+                if match:
+                    url = urljoin(CHANNEL_URL, match.group(1).strip().strip(chr(39)).strip(chr(34)))
+                    if url.startswith("https://") and url not in images:
+                        images.append(url)
+            if text or images:
+                posts.append({"id": post_id, "src": "yinonews", "title": "", "text": text,
+                              "img": images[0] if images else "", "images": images,
+                              "time": timestamp, "date": date_text, "url": href})
             seen.add(post_id)
+        if page_oldest_ms is not None and page_oldest_ms < cutoff_ms:
+            break
+        if page_oldest_id is None or (before is not None and page_oldest_id >= before):
+            break
+        before = page_oldest_id
     posts.sort(key=lambda item: item.get("date", ""))
     FEED.parent.mkdir(parents=True, exist_ok=True)
     temp = FEED.with_suffix(".tmp")
