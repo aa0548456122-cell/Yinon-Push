@@ -22,6 +22,7 @@ public class MainActivity extends Activity {
     LinearLayout rows; TextView status; final ArrayList<JSONObject> items=new ArrayList<>();
     static final int REQ_BT=41;
     final BroadcastReceiver itemReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){try{String raw=intent.getStringExtra("item");if(raw!=null)add(new JSONObject(raw));}catch(Exception ignored){}}};
+    final BroadcastReceiver statusReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){String message=intent.getStringExtra("status");if(message!=null&&status!=null)status.setText(message);}};
     @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().setStatusBarColor(0xff14243a); getWindow().setNavigationBarColor(0xff14243a);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff4f6f9);
         LinearLayout head=new LinearLayout(this);head.setPadding(20,22,20,18);head.setGravity(Gravity.CENTER_VERTICAL);head.setBackgroundColor(0xff14243a);
@@ -31,7 +32,7 @@ public class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);rows=new LinearLayout(this);rows.setOrientation(1);rows.setPadding(12,4,12,20);scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
         load();
         IntentFilter filter=new IntentFilter("il.co.yinonpush.ITEM");
-        if(Build.VERSION.SDK_INT>=33)registerReceiver(itemReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(itemReceiver,filter);
+        if(Build.VERSION.SDK_INT>=33){registerReceiver(itemReceiver,filter,Context.RECEIVER_NOT_EXPORTED);registerReceiver(statusReceiver,new IntentFilter("il.co.yinonpush.STATUS"),Context.RECEIVER_NOT_EXPORTED);}else{registerReceiver(itemReceiver,filter);registerReceiver(statusReceiver,new IntentFilter("il.co.yinonpush.STATUS"));}
         requestBt();
     }
     void requestBt(){
@@ -56,5 +57,5 @@ public class MainActivity extends Activity {
         }
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==REQ_BT){boolean ok=g.length>0;for(int x:g)ok &= x==PackageManager.PERMISSION_GRANTED;if(ok)LinkService.start(this);else status.setText("נדרשת הרשאת Bluetooth");}}
-    @Override protected void onDestroy(){try{unregisterReceiver(itemReceiver);}catch(Exception ignored){}super.onDestroy();}
+    @Override protected void onDestroy(){try{unregisterReceiver(itemReceiver);}catch(Exception ignored){}try{unregisterReceiver(statusReceiver);}catch(Exception ignored){}super.onDestroy();}
 }
