@@ -37,7 +37,7 @@ def collect_posts():
         for photo in node.select(".tgme_widget_message_photo_wrap"):
             match = IMAGE_RE.search(photo.get("style", ""))
             if match:
-                url = urljoin(CHANNEL_URL, match.group(1).strip().strip("'\\""))
+                url = urljoin(CHANNEL_URL, match.group(1).strip().strip(chr(39)).strip(chr(34)))
                 if url.startswith("https://") and url not in images:
                     images.append(url)
         if not text and not images:
