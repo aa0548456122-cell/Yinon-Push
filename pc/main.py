@@ -18,7 +18,7 @@ CHANNEL_URL = "https://t.me/s/yinonews"
 ROOT = Path(__file__).resolve().parent
 FEED = Path.home() / "AppData" / "Local" / "YinonPush" / "feed.json"
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
-IMAGE_RE = re.compile(r"""url\\((?:['"])?(.*?)(?:['"])?\\)""", re.I)
+IMAGE_RE = re.compile(r"""url\((?:['"])?(.*?)(?:['"])?\)""", re.I)
 
 
 def collect_posts():
@@ -134,12 +134,13 @@ class App:
                 raw = response.read()
             image = Image.open(BytesIO(raw))
             image.thumbnail((620, 420))
-            photo = ImageTk.PhotoImage(image.copy())
-            self.root.after(0, lambda: self.display_image(photo))
+            preview = image.copy()
+            self.root.after(0, lambda: self.display_image(preview))
         except Exception as exc:
             self.root.after(0, lambda: self.image_label.configure(text=f"טעינת התמונה נכשלה: {exc}", image=""))
 
-    def display_image(self, photo):
+    def display_image(self, image):
+        photo = ImageTk.PhotoImage(image)
         self.photo = photo
         self.image_label.configure(image=photo, text="")
 
