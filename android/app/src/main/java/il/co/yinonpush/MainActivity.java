@@ -17,7 +17,8 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     LinearLayout rows; TextView status; final ArrayList<JSONObject> items=new ArrayList<>();
-    static final int REQ_BT=41;\n    final BroadcastReceiver itemReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){try{String raw=intent.getStringExtra("item");if(raw!=null)add(new JSONObject(raw));}catch(Exception ignored){}}};
+    static final int REQ_BT=41;
+    final BroadcastReceiver itemReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){try{String raw=intent.getStringExtra("item");if(raw!=null)add(new JSONObject(raw));}catch(Exception ignored){}}};
     @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().setStatusBarColor(0xff14243a); getWindow().setNavigationBarColor(0xff14243a);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff4f6f9);
         LinearLayout head=new LinearLayout(this);head.setPadding(20,22,20,18);head.setGravity(Gravity.CENTER_VERTICAL);head.setBackgroundColor(0xff14243a);
@@ -25,7 +26,10 @@ public class MainActivity extends Activity {
         status=new TextView(this);status.setText("ממתין לחיבור Bluetooth");status.setTextColor(0xffdce6f2);status.setTextSize(13);head.addView(status);root.addView(head);
         TextView info=new TextView(this);info.setText("עדכונים ותמונות מערוץ @yinonews");info.setTextColor(0xff526174);info.setTextSize(14);info.setPadding(18,14,18,10);root.addView(info);
         ScrollView scroll=new ScrollView(this);rows=new LinearLayout(this);rows.setOrientation(1);rows.setPadding(12,4,12,20);scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
-        load();\n        IntentFilter filter=new IntentFilter("il.co.yinonpush.ITEM");\n        if(Build.VERSION.SDK_INT>=33)registerReceiver(itemReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(itemReceiver,filter);\n        requestBt();
+        load();
+        IntentFilter filter=new IntentFilter("il.co.yinonpush.ITEM");
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(itemReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(itemReceiver,filter);
+        requestBt();
     }
     void requestBt(){
         if(Build.VERSION.SDK_INT>=31){
@@ -40,13 +44,16 @@ public class MainActivity extends Activity {
         items.add(0,o);while(items.size()>500)items.remove(items.size()-1);
         JSONArray a=new JSONArray();for(JSONObject x:items)a.put(x);getPreferences(0).edit().putString("items",a.toString()).apply();runOnUiThread(this::render);
     }
-    void render(){if(rows==null)return;rows.removeAllViews();if(items.isEmpty()){TextView e=new TextView(this);e.setText("עדיין לא התקבלו עדכונים.\nודא שהמחשב מפעיל את ינון פוש ושהמכשירים מצומדים ב-Bluetooth.");e.setTextSize(17);e.setTextColor(0xff64748b);e.setGravity(Gravity.CENTER);e.setPadding(20,60,20,60);rows.addView(e);return;}
+    void render(){if(rows==null)return;rows.removeAllViews();if(items.isEmpty()){TextView e=new TextView(this);e.setText("עדיין לא התקבלו עדכונים.
+ודא שהמחשב מפעיל את ינון פוש ושהמכשירים מצומדים ב-Bluetooth.");e.setTextSize(17);e.setTextColor(0xff64748b);e.setGravity(Gravity.CENTER);e.setPadding(20,60,20,60);rows.addView(e);return;}
         for(JSONObject o:items){LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(16,14,16,14);card.setBackgroundColor(-1);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.bottomMargin=10;rows.addView(card,cp);
             TextView date=new TextView(this);long t=o.optLong("time",System.currentTimeMillis());date.setText(new SimpleDateFormat("dd/MM/yyyy  HH:mm",Locale.getDefault()).format(new Date(t>100000000000L?t:t*1000)));date.setTextColor(0xff64748b);date.setTextSize(12);card.addView(date);
-            String text=o.optString("title","");if(!o.optString("text","").isEmpty())text+=(text.isEmpty()?"":"\n")+o.optString("text");
+            String text=o.optString("title","");if(!o.optString("text","").isEmpty())text+=(text.isEmpty()?"":"
+")+o.optString("text");
             TextView body=new TextView(this);body.setText(text.isEmpty()?"פרסום עם תמונה":text);body.setTextColor(0xff172338);body.setTextSize(17);body.setPadding(0,8,0,4);card.addView(body);
             String img=o.optString("img","");if(!img.isEmpty()){TextView pic=new TextView(this);pic.setText("📷 לפרסום מצורפת תמונה");pic.setTextColor(0xff2563eb);pic.setTextSize(14);card.addView(pic);}
         }
     }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==REQ_BT){boolean ok=g.length>0;for(int x:g)ok &= x==PackageManager.PERMISSION_GRANTED;if(ok)LinkService.start(this);else status.setText("נדרשת הרשאת Bluetooth");}}\n    @Override protected void onDestroy(){try{unregisterReceiver(itemReceiver);}catch(Exception ignored){}super.onDestroy();}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==REQ_BT){boolean ok=g.length>0;for(int x:g)ok &= x==PackageManager.PERMISSION_GRANTED;if(ok)LinkService.start(this);else status.setText("נדרשת הרשאת Bluetooth");}}
+    @Override protected void onDestroy(){try{unregisterReceiver(itemReceiver);}catch(Exception ignored){}super.onDestroy();}
 }
