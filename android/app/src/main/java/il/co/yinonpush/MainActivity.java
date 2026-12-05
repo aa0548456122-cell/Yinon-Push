@@ -44,12 +44,10 @@ public class MainActivity extends Activity {
         items.add(0,o);while(items.size()>500)items.remove(items.size()-1);
         JSONArray a=new JSONArray();for(JSONObject x:items)a.put(x);getPreferences(0).edit().putString("items",a.toString()).apply();runOnUiThread(this::render);
     }
-    void render(){if(rows==null)return;rows.removeAllViews();if(items.isEmpty()){TextView e=new TextView(this);e.setText("עדיין לא התקבלו עדכונים.
-ודא שהמחשב מפעיל את ינון פוש ושהמכשירים מצומדים ב-Bluetooth.");e.setTextSize(17);e.setTextColor(0xff64748b);e.setGravity(Gravity.CENTER);e.setPadding(20,60,20,60);rows.addView(e);return;}
+    void render(){if(rows==null)return;rows.removeAllViews();if(items.isEmpty()){TextView e=new TextView(this);e.setText("עדיין לא התקבלו עדכונים.\\nודא שהמחשב מפעיל את ינון פוש ושהמכשירים מצומדים ב-Bluetooth.");e.setTextSize(17);e.setTextColor(0xff64748b);e.setGravity(Gravity.CENTER);e.setPadding(20,60,20,60);rows.addView(e);return;}
         for(JSONObject o:items){LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(16,14,16,14);card.setBackgroundColor(-1);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.bottomMargin=10;rows.addView(card,cp);
             TextView date=new TextView(this);long t=o.optLong("time",System.currentTimeMillis());date.setText(new SimpleDateFormat("dd/MM/yyyy  HH:mm",Locale.getDefault()).format(new Date(t>100000000000L?t:t*1000)));date.setTextColor(0xff64748b);date.setTextSize(12);card.addView(date);
-            String text=o.optString("title","");if(!o.optString("text","").isEmpty())text+=(text.isEmpty()?"":"
-")+o.optString("text");
+            String text=o.optString("title","");if(!o.optString("text","").isEmpty())text+=(text.isEmpty()?"":"\\n")+o.optString("text");
             TextView body=new TextView(this);body.setText(text.isEmpty()?"פרסום עם תמונה":text);body.setTextColor(0xff172338);body.setTextSize(17);body.setPadding(0,8,0,4);card.addView(body);
             String img=o.optString("img","");if(!img.isEmpty()){TextView pic=new TextView(this);pic.setText("📷 לפרסום מצורפת תמונה");pic.setTextColor(0xff2563eb);pic.setTextSize(14);card.addView(pic);}
         }
