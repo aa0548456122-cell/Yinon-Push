@@ -1,0 +1,21 @@
+name: Build Yinon Push for Android
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-build.yml'
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Android app
+        shell: pwsh
+        run: |
+          if (!(Test-Path android/build.ps1)) { throw "android/build.ps1 is not ready yet" }
+          ./android/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YinonPush-Android
+          path: android/YinonPush.apk
