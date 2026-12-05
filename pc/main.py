@@ -133,15 +133,39 @@ class App:
         self.status.set("מתחבר לטלפון דרך Bluetooth...")
         threading.Thread(target=self._connect_worker, args=(mac,), daemon=True).start()
 
+    def _recv_line(self, sock, limit=65536):
+        data = bytearray()
+        while len(data) < limit:
+            chunk = sock.recv(1)
+            if not chunk:
+                raise ConnectionError("הטלפון סגר את החיבור")
+            if chunk == b"\\n":
+                return data.decode("utf-8").strip()
+            if chunk != b"\\r":
+                data.extend(chunk)
+        raise ValueError("הודעת Bluetooth ארוכה מדי")
+
     def _connect_worker(self, mac):
         try:
             sock = connect_bluetooth(mac)
-            sock.settimeout(1.0)
+            sock.settimeout(20.0)
+            # Android sends its configuration immediately after accepting RFCOMM.
+            first_line = self._recv_line(sock)
+            config = json.loads(first_line)
+            if config.get("t") != "config":
+                raise ConnectionError("הטלפון לא שלח הודעת הגדרות תקינה")
+            if not config.get("yinonews", False):
+                raise ConnectionError("ערוץ ינון ניוז אינו מאופשר בטלפון")
             self.bt_socket = sock
-            self.root.after(0, lambda: self.status.set("Bluetooth מחובר לטלפון"))
+            self.root.after(0, lambda: self.status.set("הטלפון אישר חיבור; שולח פרסומים ותמונות..."))
             self.send_pending()
+            sock.settimeout(30.0)
         except Exception as exc:
-            self.root.after(0, lambda: self.status.set(f"שגיאת Bluetooth: {exc}"))
+            try:
+                sock.close()
+            except Exception:
+                pass
+            self.root.after(0, lambda err=str(exc): self.status.set(f"שגיאת Bluetooth: {err}"))
 
     def send_pending(self):
         sock = self.bt_socket
