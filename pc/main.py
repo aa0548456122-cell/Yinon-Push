@@ -64,7 +64,7 @@ def collect_posts():
         if post_id and post_id in seen:
             continue
         body = node.select_one(".tgme_widget_message_text")
-        text = html.unescape(body.get_text("\\n", strip=True)) if body else ""
+        text = html.unescape(body.get_text("\n", strip=True)) if body else ""
         images = []
         for photo in node.select(".tgme_widget_message_photo_wrap"):
             match = IMAGE_RE.search(photo.get("style", ""))
@@ -152,7 +152,7 @@ class App:
                 if not pid or pid in self.sent_ids:
                     continue
                 payload = {"t": "item", **post}
-                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\\n").encode("utf-8"))
+                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
                 self.sent_ids.add(pid)
             self.root.after(0, lambda: self.status.set(f"נשלחו {len(self.sent_ids)} פרסומים דרך Bluetooth"))
         except Exception as exc:
