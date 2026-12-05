@@ -490,6 +490,7 @@ class App:
             threading.Thread(target=self.load_image, args=(post["images"][0],), daemon=True).start()
 
     def load_embedded_image(self, encoded):
+        # Decode Telegram JSON preview bytes locally; Android stores the same image_data offline.
         try:
             raw = base64.b64decode(encoded)
             image = Image.open(BytesIO(raw))
