@@ -36,9 +36,10 @@ jobs:
           test -s "$APK"
           SIZE=$(stat -c%s "$APK")
           echo "APK size: $SIZE bytes"
-          # A few-kilobyte ZIP is not a usable Android application.
-          test "$SIZE" -gt 100000
+          # Validate the APK contents rather than assuming a minimum compressed size.
+          test "$SIZE" -gt 10000
           unzip -t "$APK"
+          unzip -l "$APK" | grep -q "classes.dex"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/apk-badging.txt
           grep -q "package: name='il.co.yinonpush'" /tmp/apk-badging.txt
           grep -q "launchable-activity:" /tmp/apk-badging.txt
