@@ -104,6 +104,9 @@ class App:
         top.pack(fill="x")
         ttk.Label(top, text="ינון פוש", font=("Arial", 21, "bold")).pack(side="right")
         ttk.Button(top, text="רענן מהערוץ", command=self.refresh).pack(side="left")
+        self.mac = tk.StringVar()
+        ttk.Entry(top, textvariable=self.mac, width=18).pack(side="left", padx=6)
+        ttk.Button(top, text="התחבר לטלפון", command=self.connect_phone).pack(side="left")
         self.status = tk.StringVar(value="מתחבר לתצוגה הציבורית של הערוץ...")
         ttk.Label(root, textvariable=self.status, anchor="e").pack(fill="x", padx=12)
         body = ttk.Panedwindow(root, orient="horizontal")
@@ -119,8 +122,46 @@ class App:
         self.image_label.pack(fill="both", expand=True, pady=8)
         self.list.bind("<<ListboxSelect>>", self.show)
         self.posts, self.photo = [], None
+        self.bt_socket = None
+        self.sent_ids = set()
         self.load()
         self.refresh()
+
+    def connect_phone(self):
+        mac = self.mac.get().strip()
+        self.status.set("מתחבר לטלפון דרך Bluetooth...")
+        threading.Thread(target=self._connect_worker, args=(mac,), daemon=True).start()
+
+    def _connect_worker(self, mac):
+        try:
+            sock = connect_bluetooth(mac)
+            sock.settimeout(1.0)
+            self.bt_socket = sock
+            self.root.after(0, lambda: self.status.set("Bluetooth מחובר לטלפון"))
+            self.send_pending()
+        except Exception as exc:
+            self.root.after(0, lambda: self.status.set(f"שגיאת Bluetooth: {exc}"))
+
+    def send_pending(self):
+        sock = self.bt_socket
+        if not sock:
+            return
+        try:
+            for post in self.posts:
+                pid = str(post.get("id", ""))
+                if not pid or pid in self.sent_ids:
+                    continue
+                payload = {"t": "item", **post}
+                sock.sendall((json.dumps(payload, ensure_ascii=False) + "\\n").encode("utf-8"))
+                self.sent_ids.add(pid)
+            self.root.after(0, lambda: self.status.set(f"נשלחו {len(self.sent_ids)} פרסומים דרך Bluetooth"))
+        except Exception as exc:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            self.bt_socket = None
+            self.root.after(0, lambda: self.status.set(f"החיבור נותק: {exc}"))
 
     def load(self):
         try:
@@ -150,6 +191,7 @@ class App:
         for post in reversed(posts):
             self.list.insert("end", (post.get("text") or "📷 פרסום עם תמונה")[:110].replace("\\n", " "))
         self.status.set(f"עודכנו {len(posts)} פרסומים | @yinonews")
+        self.send_pending()
 
     def show(self, event=None):
         selection = self.list.curselection()
