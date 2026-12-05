@@ -139,7 +139,7 @@ class App:
             chunk = sock.recv(1)
             if not chunk:
                 raise ConnectionError("הטלפון סגר את החיבור")
-            if chunk == b"\\n":
+            if chunk == b"\n":
                 return data.decode("utf-8").strip()
             if chunk != b"\\r":
                 data.extend(chunk)
