@@ -87,8 +87,9 @@ def connect_bluetooth(mac):
     if len(parts) != 6:
         raise ValueError("הזן כתובת Bluetooth בפורמט 00:11:22:33:44:55")
     address = int("".join(parts), 16)
-    a, b, c, d = BT_UUID.split("-")
-    guid = GUID(int(a, 16), int(b, 16), int(c, 16), (ctypes.c_ubyte * 8)(*bytes.fromhex(d)))
+    a, b, c, d, e = BT_UUID.split("-")
+    # A Bluetooth UUID has five canonical groups; Data4 is the final 16 hex digits.
+    guid = GUID(int(a, 16), int(b, 16), int(c, 16), (ctypes.c_ubyte * 8)(*bytes.fromhex(d + e)))
     addr = SOCKADDR_BTH(32, address, guid, 0)
     sock = socket.socket(32, socket.SOCK_STREAM, 3)
     ws = ctypes.WinDLL("Ws2_32.dll", use_last_error=True)
