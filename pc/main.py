@@ -170,7 +170,7 @@ class App:
     def _connect_worker(self, mac):
         try:
             sock = connect_bluetooth(mac)
-            sock.settimeout(20.0)
+            sock.settimeout(180.0)
             # Android sends its configuration immediately after accepting RFCOMM.
             first_line = self._recv_line(sock)
             config = json.loads(first_line)
@@ -181,7 +181,7 @@ class App:
             self.bt_socket = sock
             self.root.after(0, lambda: self.status.set("הטלפון אישר חיבור; שולח פרסומים ותמונות..."))
             self.send_pending()
-            sock.settimeout(30.0)
+            sock.settimeout(180.0)
         except Exception as exc:
             try:
                 sock.close()
