@@ -162,6 +162,7 @@ def _extract_image_urls(item):
 
 
 def _normalise_json_feed(data):
+    # Telegram native JSON: embedded JPEG previews live in photo.sizes[].inflated.bytes.
     if isinstance(data, list):
         items = data
     elif isinstance(data, dict):
@@ -172,25 +173,41 @@ def _normalise_json_feed(data):
     for index, item in enumerate(items):
         if not isinstance(item, dict):
             continue
-        text_value = item.get("text") or item.get("content_text") or item.get("content") or item.get("description") or item.get("title") or ""
-        if isinstance(text_value, dict):
-            text_value = text_value.get("text") or text_value.get("html") or ""
+        media = item.get("media") or {}
+        image_data = ""
+        images = []
+        if isinstance(media, dict) and media.get("_") == "messageMediaPhoto":
+            photo = media.get("photo") or {}
+            candidates = []
+            for size in photo.get("sizes") or []:
+                inflated = size.get("inflated") or {} if isinstance(size, dict) else {}
+                encoded = inflated.get("bytes", "") if isinstance(inflated, dict) else ""
+                if encoded:
+                    try:
+                        raw = base64.b64decode(encoded)
+                        if raw.startswith(b"\\xff\\xd8\\xff") or raw.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+                            candidates.append(raw)
+                    except Exception:
+                        pass
+            if candidates:
+                image_data = base64.b64encode(max(candidates, key=len)).decode("ascii")
+        text_value = item.get("message") or item.get("text") or item.get("content_text") or item.get("content") or item.get("description") or item.get("title") or ""
         text_value = BeautifulSoup(str(text_value), "html.parser").get_text("\\n", strip=True)
-        images = _extract_image_urls(item)
-        link = item.get("link") or item.get("url") or item.get("permalink") or ""
-        raw_id = item.get("id") or item.get("guid") or link or str(index)
-        date_text = str(item.get("date") or item.get("published") or item.get("pubDate") or item.get("created_at") or "")
+        if not image_data:
+            images = _extract_image_urls(item)
+        raw_id = item.get("id") or item.get("guid") or item.get("link") or item.get("url") or str(index)
+        date_value = item.get("date") or item.get("published") or item.get("pubDate") or item.get("created_at") or ""
         try:
-            stamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
+            stamp = int(float(date_value) * 1000) if isinstance(date_value, (int, float)) or str(date_value).isdigit() else int(datetime.fromisoformat(str(date_value).replace("Z", "+00:00")).timestamp() * 1000)
         except Exception:
             stamp = 0
-        if text_value or images:
-            posts.append({"id": str(raw_id), "src": "yinonews", "title": "",
-                          "text": text_value, "img": images[0] if images else "",
-                          "images": images, "time": stamp, "date": date_text, "url": link})
-    posts.sort(key=lambda item: (item.get("time", 0), item.get("id", "")))
+        if text_value or images or image_data:
+            posts.append({"id": str(raw_id), "src": "yinonews", "title": "", "text": text_value,
+                          "img": images[0] if images else "", "images": images, "image_data": image_data,
+                          "time": stamp, "date": str(date_value),
+                          "url": item.get("link") or item.get("url") or f"https://t.me/yinonews/{raw_id}"})
+    posts.sort(key=lambda p: (p.get("time", 0), p.get("id", "")))
     return posts
-
 
 def collect_posts():
     # Try independent public JSON feed providers first. If Rimon blocks them too,
@@ -467,8 +484,19 @@ class App:
             self.details.insert("end", "\\n\\nקישור לפרסום: " + post["url"])
         self.image_label.configure(image="", text="טוען תמונה..." if post.get("images") else "אין תמונה בפרסום")
         self.photo = None
-        if post.get("images"):
+        if post.get("image_data"):
+            threading.Thread(target=self.load_embedded_image, args=(post["image_data"],), daemon=True).start()
+        elif post.get("images"):
             threading.Thread(target=self.load_image, args=(post["images"][0],), daemon=True).start()
+
+    def load_embedded_image(self, encoded):
+        try:
+            raw = base64.b64decode(encoded)
+            image = Image.open(BytesIO(raw))
+            image.thumbnail((620, 420))
+            self.root.after(0, lambda: self.display_image(image.copy()))
+        except Exception as exc:
+            self.root.after(0, lambda: self.image_label.configure(text=f"טעינת התמונה נכשלה: {exc}", image=""))
 
     def load_image(self, url):
         try:
