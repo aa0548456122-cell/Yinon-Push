@@ -13,6 +13,37 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 from PIL import Image, ImageTk
+import socket
+import ctypes
+
+BT_UUID = "b3a7c2d4-5e6f-4a1b-9c8d-7e6f5a4b3c21"
+
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16), ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_ubyte * 8)]
+
+class SOCKADDR_BTH(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("addressFamily", ctypes.c_ushort), ("btAddr", ctypes.c_uint64), ("serviceClassId", GUID), ("port", ctypes.c_uint32)]
+
+def connect_bluetooth(mac):
+    parts = mac.replace("-", ":").split(":")
+    if len(parts) != 6:
+        raise ValueError("הזן כתובת Bluetooth בפורמט 00:11:22:33:44:55")
+    address = int("".join(parts), 16)
+    a, b, c, d = BT_UUID.split("-")
+    guid = GUID(int(a, 16), int(b, 16), int(c, 16), (ctypes.c_ubyte * 8)(*bytes.fromhex(d)))
+    addr = SOCKADDR_BTH(32, address, guid, 0)
+    sock = socket.socket(32, socket.SOCK_STREAM, 3)
+    ws = ctypes.WinDLL("Ws2_32.dll", use_last_error=True)
+    fn = ws.WSAConnect
+    fn.argtypes = [ctypes.c_size_t, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    fn.restype = ctypes.c_int
+    if fn(sock.fileno(), ctypes.byref(addr), ctypes.sizeof(addr), None, None, None, None) != 0:
+        error = ws.WSAGetLastError()
+        sock.close()
+        raise OSError(error, "חיבור Bluetooth נכשל")
+    return sock
+
 
 APP = "Yinon Push"
 CHANNEL_URL = "https://t.me/s/yinonews"
