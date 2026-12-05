@@ -137,62 +137,139 @@ CA_BUNDLE = windows_ca_bundle()
 IMAGE_RE = re.compile(r"""url\((?:['"])?(.*?)(?:['"])?\)""", re.I)
 
 
+def _extract_image_urls(item):
+    found = []
+    for key in ("image", "img", "photo", "thumbnail", "image_url", "media_url"):
+        value = item.get(key)
+        if isinstance(value, str) and value.startswith("http"):
+            found.append(value)
+    for key in ("images", "photos", "media", "attachments", "enclosures"):
+        values = item.get(key) or []
+        if isinstance(values, dict):
+            values = [values]
+        if isinstance(values, list):
+            for value in values:
+                if isinstance(value, str) and value.startswith("http"):
+                    found.append(value)
+                elif isinstance(value, dict):
+                    for field in ("url", "src", "href", "image", "media_url"):
+                        url = value.get(field)
+                        if isinstance(url, str) and url.startswith("http"):
+                            found.append(url)
+    html_text = " ".join(str(item.get(k, "")) for k in ("content", "description", "content_html"))
+    found.extend(re.findall(r'<img[^>]+src=["\\']([^"\\']+)', html_text, re.I))
+    return list(dict.fromkeys(u for u in found if u.startswith("https://")))
+
+
+def _normalise_json_feed(data):
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        items = data.get("items") or data.get("posts") or data.get("messages") or data.get("results") or []
+    else:
+        items = []
+    posts = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        text_value = item.get("text") or item.get("content_text") or item.get("content") or item.get("description") or item.get("title") or ""
+        if isinstance(text_value, dict):
+            text_value = text_value.get("text") or text_value.get("html") or ""
+        text_value = BeautifulSoup(str(text_value), "html.parser").get_text("\\n", strip=True)
+        images = _extract_image_urls(item)
+        link = item.get("link") or item.get("url") or item.get("permalink") or ""
+        raw_id = item.get("id") or item.get("guid") or link or str(index)
+        date_text = str(item.get("date") or item.get("published") or item.get("pubDate") or item.get("created_at") or "")
+        try:
+            stamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
+        except Exception:
+            stamp = 0
+        if text_value or images:
+            posts.append({"id": str(raw_id), "src": "yinonews", "title": "",
+                          "text": text_value, "img": images[0] if images else "",
+                          "images": images, "time": stamp, "date": date_text, "url": link})
+    posts.sort(key=lambda item: (item.get("time", 0), item.get("id", "")))
+    return posts
+
+
 def collect_posts():
-    # Telegram's public preview is paginated. Walk backwards until 72 hours ago.
-    cutoff_ms = int((datetime.now().astimezone().timestamp() - 3 * 24 * 60 * 60) * 1000)
-    posts, seen = [], set()
-    before = None
-    for page_number in range(40):  # safety limit: at most 40 preview pages
-        page_url = CHANNEL_URL if before is None else f"{CHANNEL_URL}?before={before}"
-        response = requests.get(page_url, headers=HEADERS, timeout=(10, 40), verify=CA_BUNDLE)
-        response.raise_for_status()
-        soup = BeautifulSoup(response.text, "html.parser")
-        nodes = soup.select(".tgme_widget_message_wrap")
-        if not nodes:
-            break
-        page_oldest_id = None
-        page_oldest_ms = None
-        for node in nodes:
-            link = node.select_one(".tgme_widget_message_date")
-            href = link.get("href", "") if link else ""
-            post_id = href.rstrip("/").split("/")[-1] if href else ""
-            if post_id:
-                try:
-                    numeric_id = int(post_id)
-                    if page_oldest_id is None or numeric_id < page_oldest_id:
-                        page_oldest_id = numeric_id
-                except ValueError:
-                    pass
-            date = node.select_one("time[datetime]")
-            date_text = date.get("datetime", "") if date else ""
-            try:
-                timestamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
-            except Exception:
-                timestamp = 0
-            if timestamp:
-                page_oldest_ms = timestamp if page_oldest_ms is None else min(page_oldest_ms, timestamp)
-            if not post_id or post_id in seen or (timestamp and timestamp < cutoff_ms):
-                continue
-            body = node.select_one(".tgme_widget_message_text")
-            text = html.unescape(body.get_text("\n", strip=True)) if body else ""
-            images = []
-            for photo in node.select(".tgme_widget_message_photo_wrap"):
-                match = IMAGE_RE.search(photo.get("style", ""))
-                if match:
-                    url = urljoin(CHANNEL_URL, match.group(1).strip().strip(chr(39)).strip(chr(34)))
-                    if url.startswith("https://") and url not in images:
-                        images.append(url)
-            if text or images:
-                posts.append({"id": post_id, "src": "yinonews", "title": "", "text": text,
-                              "img": images[0] if images else "", "images": images,
-                              "time": timestamp, "date": date_text, "url": href})
-            seen.add(post_id)
-        if page_oldest_ms is not None and page_oldest_ms < cutoff_ms:
-            break
-        if page_oldest_id is None or (before is not None and page_oldest_id >= before):
-            break
-        before = page_oldest_id
-    posts.sort(key=lambda item: item.get("date", ""))
+    # Try independent public JSON feed providers first. If Rimon blocks them too,
+    # fall back to Telegram's ordinary public preview.
+    providers = [
+        ("https://tg-rss.contractsguard.com/feed/yinonews", "JSON feed"),
+        ("https://tg.i-c-a.su/json/yinonews?limit=100", "Telegram JSON mirror"),
+    ]
+    errors = []
+    for feed_url, label in providers:
+        try:
+            response = requests.get(feed_url, headers=HEADERS, timeout=(12, 45), verify=CA_BUNDLE)
+            response.raise_for_status()
+            data = response.json()
+            posts = _normalise_json_feed(data)
+            if posts:
+                break
+            errors.append(f"{label}: לא נמצאו פרסומים בפורמט הצפוי")
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+    else:
+        # Last resort: Telegram web preview, with the existing pagination logic.
+        posts, seen = [], set()
+        before = None
+        cutoff_ms = int((datetime.now().astimezone().timestamp() - 3 * 24 * 60 * 60) * 1000)
+        try:
+            for page_number in range(40):
+                page_url = CHANNEL_URL if before is None else f"{CHANNEL_URL}?before={before}"
+                response = requests.get(page_url, headers=HEADERS, timeout=(10, 40), verify=CA_BUNDLE)
+                response.raise_for_status()
+                soup = BeautifulSoup(response.text, "html.parser")
+                nodes = soup.select(".tgme_widget_message_wrap")
+                if not nodes:
+                    break
+                page_oldest_id = None
+                page_oldest_ms = None
+                for node in nodes:
+                    link_node = node.select_one(".tgme_widget_message_date")
+                    href = link_node.get("href", "") if link_node else ""
+                    post_id = href.rstrip("/").split("/")[-1] if href else ""
+                    if post_id:
+                        try:
+                            numeric_id = int(post_id)
+                            if page_oldest_id is None or numeric_id < page_oldest_id:
+                                page_oldest_id = numeric_id
+                        except ValueError:
+                            pass
+                    date = node.select_one("time[datetime]")
+                    date_text = date.get("datetime", "") if date else ""
+                    try:
+                        timestamp = int(datetime.fromisoformat(date_text.replace("Z", "+00:00")).timestamp() * 1000)
+                    except Exception:
+                        timestamp = 0
+                    if timestamp:
+                        page_oldest_ms = timestamp if page_oldest_ms is None else min(page_oldest_ms, timestamp)
+                    if not post_id or post_id in seen or (timestamp and timestamp < cutoff_ms):
+                        continue
+                    body = node.select_one(".tgme_widget_message_text")
+                    post_text = html.unescape(body.get_text("\\n", strip=True)) if body else ""
+                    images = []
+                    for photo in node.select(".tgme_widget_message_photo_wrap"):
+                        match = IMAGE_RE.search(photo.get("style", ""))
+                        if match:
+                            image_url = urljoin(CHANNEL_URL, match.group(1).strip().strip(chr(39)).strip(chr(34)))
+                            if image_url.startswith("https://") and image_url not in images:
+                                images.append(image_url)
+                    if post_text or images:
+                        posts.append({"id": post_id, "src": "yinonews", "title": "", "text": post_text,
+                                      "img": images[0] if images else "", "images": images,
+                                      "time": timestamp, "date": date_text, "url": href})
+                    seen.add(post_id)
+                if page_oldest_ms is not None and page_oldest_ms < cutoff_ms:
+                    break
+                if page_oldest_id is None or (before is not None and page_oldest_id >= before):
+                    break
+                before = page_oldest_id
+        except Exception as exc:
+            raise ConnectionError("כל מקורות הפרסומים נכשלו: " + " | ".join(errors) +
+                                  " | Telegram: " + str(exc))
     FEED.parent.mkdir(parents=True, exist_ok=True)
     temp = FEED.with_suffix(".tmp")
     temp.write_text(json.dumps(posts, ensure_ascii=False, indent=2), encoding="utf-8")
