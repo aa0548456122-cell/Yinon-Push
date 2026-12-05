@@ -17,7 +17,7 @@ import java.util.*;
 
 public class MainActivity extends Activity {
     LinearLayout rows; TextView status; final ArrayList<JSONObject> items=new ArrayList<>();
-    static final int REQ_BT=41;
+    static final int REQ_BT=41;\n    final BroadcastReceiver itemReceiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){try{String raw=intent.getStringExtra("item");if(raw!=null)add(new JSONObject(raw));}catch(Exception ignored){}}};
     @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().setStatusBarColor(0xff14243a); getWindow().setNavigationBarColor(0xff14243a);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(0xfff4f6f9);
         LinearLayout head=new LinearLayout(this);head.setPadding(20,22,20,18);head.setGravity(Gravity.CENTER_VERTICAL);head.setBackgroundColor(0xff14243a);
@@ -25,14 +25,14 @@ public class MainActivity extends Activity {
         status=new TextView(this);status.setText("ממתין לחיבור Bluetooth");status.setTextColor(0xffdce6f2);status.setTextSize(13);head.addView(status);root.addView(head);
         TextView info=new TextView(this);info.setText("עדכונים ותמונות מערוץ @yinonews");info.setTextColor(0xff526174);info.setTextSize(14);info.setPadding(18,14,18,10);root.addView(info);
         ScrollView scroll=new ScrollView(this);rows=new LinearLayout(this);rows.setOrientation(1);rows.setPadding(12,4,12,20);scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
-        load(); requestBt(); LinkService.start(this);
+        load();\n        IntentFilter filter=new IntentFilter("il.co.yinonpush.ITEM");\n        if(Build.VERSION.SDK_INT>=33)registerReceiver(itemReceiver,filter,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(itemReceiver,filter);\n        requestBt();
     }
     void requestBt(){
         if(Build.VERSION.SDK_INT>=31){
             ArrayList<String> p=new ArrayList<>(); if(checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)p.add(Manifest.permission.BLUETOOTH_CONNECT);
             if(checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE)!=PackageManager.PERMISSION_GRANTED)p.add(Manifest.permission.BLUETOOTH_ADVERTISE);
-            if(!p.isEmpty())requestPermissions(p.toArray(new String[0]),REQ_BT);
-        } else if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},REQ_BT);
+            if(!p.isEmpty())requestPermissions(p.toArray(new String[0]),REQ_BT); else LinkService.start(this);
+        } else if(Build.VERSION.SDK_INT>=23 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},REQ_BT); else LinkService.start(this);
     }
     void load(){items.clear();try{JSONArray a=new JSONArray(getPreferences(0).getString("items","[]"));for(int i=0;i<a.length();i++)items.add(a.getJSONObject(i));}catch(Exception ignored){}render();}
     void add(JSONObject o){String src=o.optString("src",""); if(!src.equals("yinonews"))return;String id=o.optString("id","");if(id.isEmpty())return;
@@ -48,5 +48,5 @@ public class MainActivity extends Activity {
             String img=o.optString("img","");if(!img.isEmpty()){TextView pic=new TextView(this);pic.setText("📷 לפרסום מצורפת תמונה");pic.setTextColor(0xff2563eb);pic.setTextSize(14);card.addView(pic);}
         }
     }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==REQ_BT){if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)LinkService.start(this);else status.setText("נדרשת הרשאת Bluetooth");}}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==REQ_BT){boolean ok=g.length>0;for(int x:g)ok &= x==PackageManager.PERMISSION_GRANTED;if(ok)LinkService.start(this);else status.setText("נדרשת הרשאת Bluetooth");}}\n    @Override protected void onDestroy(){try{unregisterReceiver(itemReceiver);}catch(Exception ignored){}super.onDestroy();}
 }
