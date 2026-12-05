@@ -7,15 +7,26 @@ on:
       - '.github/workflows/android-build.yml'
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Android app
-        shell: pwsh
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug
+        working-directory: android
+      - name: Verify APK
         run: |
-          if (!(Test-Path android/build.ps1)) { throw "android/build.ps1 is not ready yet" }
-          ./android/build.ps1
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: YinonPush-Android
-          path: android/YinonPush.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
