@@ -1,0 +1,21 @@
+name: Build Yinon Push for Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'pc/**'
+      - '.github/workflows/windows-build.yml'
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          if (!(Test-Path pc/build.ps1)) { throw "pc/build.ps1 is not ready yet" }
+          ./pc/build.ps1 -Out ./pc/YinonPush.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YinonPush-Windows
+          path: pc/YinonPush.exe
